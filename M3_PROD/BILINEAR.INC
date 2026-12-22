@@ -112,3 +112,157 @@ MOOSBAUER_MULTIPLICATION:
     jnz .term_loop
     ret
 
+; Helper: accumulate [mp_coeff] * DX:AX into mp_a_hi:mp_a_lo
+; Uses [mp_has_term] to avoid counting the initial load into 0 as a binary op.
+MP_ACCUM_A:
+    push si
+    mov si, ax                 ; save val_lo
+    mov al, [mp_coeff]
+    cbw
+    test ax, ax
+    jns .pos
+    neg ax
+    mov cx, ax                 ; repeat count (1 or 2)
+.neg_rep:
+    push cx
+    mov ax, [mp_a_lo]
+    mov bx, dx                 ; val_hi
+    mov cx, si                 ; val_lo
+    push dx
+    mov dx, [mp_a_hi]
+    call SUB32_CHECK
+    mov [mp_a_lo], ax
+    mov [mp_a_hi], dx
+    call INC_SUB               ; unary/binary negation always counts as sub
+    mov byte [mp_has_term], 1
+    pop dx
+    pop cx
+    loop .neg_rep
+    pop si
+    ret
+.pos:
+    mov cx, ax
+.pos_rep:
+    push cx
+    mov ax, [mp_a_lo]
+    mov bx, dx
+    mov cx, si
+    push dx
+    mov dx, [mp_a_hi]
+    call ADD32_CHECK
+    mov [mp_a_lo], ax
+    mov [mp_a_hi], dx
+    pop dx
+    pop cx
+    cmp byte [mp_has_term], 0
+    je .first_skip
+    call INC_ADD
+    jmp .next_p
+.first_skip:
+    mov byte [mp_has_term], 1
+.next_p:
+    loop .pos_rep
+    pop si
+    ret
+
+; Helper: accumulate [mp_coeff] * DX:AX into mp_b_hi:mp_b_lo
+MP_ACCUM_B:
+    push si
+    mov si, ax
+    mov al, [mp_coeff]
+    cbw
+    test ax, ax
+    jns .pos
+    neg ax
+    mov cx, ax
+.neg_rep:
+    push cx
+    mov ax, [mp_b_lo]
+    mov bx, dx
+    mov cx, si
+    push dx
+    mov dx, [mp_b_hi]
+    call SUB32_CHECK
+    mov [mp_b_lo], ax
+    mov [mp_b_hi], dx
+    call INC_SUB
+    mov byte [mp_has_term], 1
+    pop dx
+    pop cx
+    loop .neg_rep
+    pop si
+    ret
+.pos:
+    mov cx, ax
+.pos_rep:
+    push cx
+    mov ax, [mp_b_lo]
+    mov bx, dx
+    mov cx, si
+    push dx
+    mov dx, [mp_b_hi]
+    call ADD32_CHECK
+    mov [mp_b_lo], ax
+    mov [mp_b_hi], dx
+    pop dx
+    pop cx
+    cmp byte [mp_has_term], 0
+    je .first_skip
+    call INC_ADD
+    jmp .next_p
+.first_skip:
+    mov byte [mp_has_term], 1
+.next_p:
+    loop .pos_rep
+    pop si
+    ret
+
+; Helper: accumulate [mp_coeff] * mp_p into [DI] (dword in mat_c)
+; BX holds element index (0..24) for first-write tracking in mp_c_seen.
+MP_ACCUM_C:
+    push si
+    mov si, mp_c_seen
+    add si, bx                 ; SI -> seen flag for C[idx]
+    mov al, [mp_coeff]
+    cbw
+    test ax, ax
+    jns .pos
+    neg ax
+    mov cx, ax
+.neg_rep:
+    push cx
+    mov ax, [di]
+    mov dx, [di+2]
+    mov cx, [mp_p_lo]
+    mov bx, [mp_p_hi]
+    call SUB32_CHECK
+    mov [di], ax
+    mov [di+2], dx
+    call INC_SUB
+    mov byte [si], 1
+    pop cx
+    loop .neg_rep
+    pop si
+    ret
+.pos:
+    mov cx, ax
+.pos_rep:
+    push cx
+    mov ax, [di]
+    mov dx, [di+2]
+    mov cx, [mp_p_lo]
+    mov bx, [mp_p_hi]
+    call ADD32_CHECK
+    mov [di], ax
+    mov [di+2], dx
+    cmp byte [si], 0
+    je .first_c_skip
+    call INC_ADD
+    jmp .next_c
+.first_c_skip:
+    mov byte [si], 1
+.next_c:
+    pop cx
+    loop .pos_rep
+    pop si
+    ret
